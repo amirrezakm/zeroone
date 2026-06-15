@@ -48,7 +48,7 @@ RUN GOARCH=${TARGETARCH} go build \
 # ---------- 3. Xray binary ----------
 # Just curls a prebuilt binary keyed off TARGETARCH — no need to emulate
 # the target architecture for that.
-FROM --platform=$BUILDPLATFORM alpine:3.23 AS xray
+FROM --platform=$BUILDPLATFORM alpine:3.24 AS xray
 ARG XRAY_VERSION
 ARG TARGETARCH
 RUN apk add --no-cache curl unzip ca-certificates && \
@@ -67,7 +67,7 @@ RUN apk add --no-cache curl unzip ca-certificates && \
 # ---------- 3b. byedpi (SNI-spoof desync SOCKS5 proxy) ----------
 # Prebuilt release tarball; the binary inside is named `ciadpi`. The file
 # version (17.3) differs from the release tag (v0.17.3).
-FROM --platform=$BUILDPLATFORM alpine:3.23 AS byedpi
+FROM --platform=$BUILDPLATFORM alpine:3.24 AS byedpi
 ARG BYEDPI_VERSION=v0.17.3
 ARG BYEDPI_FILE_VERSION=17.3
 ARG TARGETARCH
@@ -84,7 +84,7 @@ RUN apk add --no-cache curl tar ca-certificates && \
     cp "$bin" /opt/byedpi/byedpi && chmod +x /opt/byedpi/byedpi && rm /tmp/byedpi.tgz
 
 # ---------- 3c. tun2socks (real tun device backed by byedpi's SOCKS5) ----------
-FROM --platform=$BUILDPLATFORM alpine:3.23 AS tun2socks
+FROM --platform=$BUILDPLATFORM alpine:3.24 AS tun2socks
 ARG TUN2SOCKS_VERSION=v2.6.0
 ARG TARGETARCH
 RUN apk add --no-cache curl unzip ca-certificates && \
@@ -100,7 +100,7 @@ RUN apk add --no-cache curl unzip ca-certificates && \
     cp "$bin" /opt/tun2socks/tun2socks && chmod +x /opt/tun2socks/tun2socks && rm /tmp/t2s.zip
 
 # ---------- 4. Runtime ----------
-FROM alpine:3.23
+FROM alpine:3.24
 ARG VERSION=dev
 ARG XRAY_VERSION
 LABEL org.opencontainers.image.source="https://github.com/amirrezakm/zeroone" \
