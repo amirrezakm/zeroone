@@ -36,7 +36,7 @@ func Generate(cfg stack.Config) Object {
 		vlessXHTTPInbound("vless-xhttp-local", cfg.Xray.Inbounds.VLESSXHTTPPort, "127.0.0.1", unlimited, cfg.Xray.Inbounds.EffectiveVLESSXHTTPPath(), cfg.Xray.Inbounds.EffectiveVLESSXHTTPMode(), cfg.Xray.Inbounds.VLESSXHTTPTuning),
 		apiInbound(cfg.Xray.APIPort),
 	)
-	outbounds := []Object{vlessOutbound(cfg.Xray.Outbounds.Proxy), vlessOutbound(cfg.Xray.Outbounds.Fallback), directOutbound(), blockOutbound()}
+	outbounds := []Object{vlessOutbound(cfg.Xray.Outbounds.Proxy), vlessOutbound(cfg.Xray.Outbounds.Fallback), directOutbound(cfg.Server.BandwidthDevice), blockOutbound()}
 	if rly := relayOutbound(cfg.Relay); rly != nil {
 		outbounds = append(outbounds, rly)
 	}
@@ -172,11 +172,18 @@ func apiInbound(port int) Object {
 }
 
 func vlessOutbound(o stack.Outbound) Object {
-	stream := Object{"network": "ws", "wsSettings": Object{"path": o.Path, "host": o.Host}}
+	stream := Object{}
+	if o.Type == "vless-tcp" {
+		stream["network"] = "tcp"
+		stream["security"] = "none"
+	} else {
+		stream["network"] = "ws"
+		stream["wsSettings"] = Object{"path": o.Path, "host": o.Host}
+	}
 	if o.Type == "vless-ws-tls" {
 		stream["security"] = "tls"
 		stream["tlsSettings"] = Object{"serverName": o.ServerName, "fingerprint": "chrome"}
-	} else {
+	} else if o.Type != "vless-tcp" {
 		stream["security"] = "none"
 	}
 	sockopt := Object{"tcpFastOpen": true}
@@ -193,8 +200,11 @@ func vlessOutbound(o stack.Outbound) Object {
 	return out
 }
 
-func directOutbound() Object {
-	return Object{"tag": "direct", "protocol": "freedom", "settings": Object{"domainStrategy": "UseIPv4"}, "streamSettings": Object{"sockopt": Object{"interface": "eth0", "tcpFastOpen": true}}}
+func directOutbound(iface string) Object {
+	if iface == "" {
+		iface = "eth0"
+	}
+	return Object{"tag": "direct", "protocol": "freedom", "settings": Object{"domainStrategy": "UseIPv4"}, "streamSettings": Object{"sockopt": Object{"interface": iface, "tcpFastOpen": true}}}
 }
 func blockOutbound() Object { return Object{"tag": "block", "protocol": "blackhole"} }
 
