@@ -23,6 +23,9 @@ import (
 const (
 	DefaultRetention = 48 * time.Hour
 	DefaultTickEvery = 60 * time.Second
+	// Cap each journal read so a stale cursor cannot make the analytics loop
+	// rescan gigabytes of xray logs and starve the proxy on small servers.
+	DefaultMaxJournalLines = 5000
 )
 
 // HourBucket holds counts for a single hour. Hour is the unix timestamp at
@@ -129,6 +132,13 @@ func (a *Aggregator) Run(ctx context.Context) {
 			return
 		case <-t.C:
 			a.tick(ctx)
+			// A scan that outran its own interval leaves the next fire
+			// already queued. Drop it so scans never run back-to-back:
+			// on slow storage that turns a 60s poll into a continuous one.
+			select {
+			case <-t.C:
+			default:
+			}
 		}
 	}
 }
@@ -139,7 +149,7 @@ var acceptedLine = regexp.MustCompile(`accepted (?:tcp|udp):([^\s]+) \[([^\]]+)\
 var cursorLine = regexp.MustCompile(`^-- cursor: (.+)$`)
 
 func (a *Aggregator) tick(ctx context.Context) {
-	args := []string{"-u", a.unit, "--no-pager", "--output=short-iso", "--show-cursor"}
+	args := []string{"-u", a.unit, "--no-pager", "--output=short-iso", "--show-cursor", fmt.Sprintf("--lines=%d", DefaultMaxJournalLines)}
 	a.mu.Lock()
 	if a.state.LastCursor != "" {
 		args = append(args, "--after-cursor="+a.state.LastCursor)
@@ -154,9 +164,36 @@ func (a *Aggregator) tick(ctx context.Context) {
 	out, err := cmd.Output()
 	if err != nil {
 		slog.Debug("destinations journalctl", "err", err)
+		a.rebaseCursor(ctx)
 		return
 	}
 	a.ingest(string(out))
+}
+
+// rebaseCursor advances a stale or invalid cursor to the journal tail. Losing
+// a bounded analytics window is preferable to retrying an expensive backlog
+// scan every minute and disrupting live proxy traffic.
+func (a *Aggregator) rebaseCursor(ctx context.Context) {
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(cctx, "journalctl", "-u", a.unit, "--no-pager", "--lines=1", "--show-cursor").Output()
+	if err != nil {
+		slog.Debug("destinations cursor rebase", "err", err)
+		return
+	}
+	var cursor string
+	for _, line := range strings.Split(string(out), "\n") {
+		if m := cursorLine.FindStringSubmatch(line); len(m) == 2 {
+			cursor = m[1]
+		}
+	}
+	if cursor == "" {
+		return
+	}
+	a.mu.Lock()
+	a.state.LastCursor = cursor
+	a.save()
+	a.mu.Unlock()
 }
 
 func (a *Aggregator) ingest(text string) {

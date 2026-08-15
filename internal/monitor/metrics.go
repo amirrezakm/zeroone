@@ -65,14 +65,14 @@ func RecentActivity(ctx context.Context, runner system.Runner, email string, sec
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
-	res, err := runner.Run(ctx, "journalctl", "-u", "xray", "--since", fmt.Sprintf("%d seconds ago", seconds), "--output=short-iso", "--no-pager")
+	stdout, err := readJournal(ctx, runner, "-u", "xray", "--since", fmt.Sprintf("%d seconds ago", seconds), "--output=short-iso", "--no-pager")
 	if err != nil {
 		return nil, err
 	}
 	lineRE := regexp.MustCompile(`^(\S+).*? from (?:tcp:)?([^ ]+) accepted (tcp|udp):([^ ]+) \[([^\]]+)\]`)
 	items := []Activity{}
 	seen := map[string]bool{}
-	lines := strings.Split(res.Stdout, "\n")
+	lines := strings.Split(stdout, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := lines[i]
 		if !strings.Contains(line, " accepted ") || !lineHasEmail(line, email) {

@@ -120,6 +120,12 @@ func (t *Tracker) Run(ctx context.Context, configRead func() stack.Config) {
 			return
 		case <-tick.C:
 			t.poll(ctx, configRead, 90)
+			// Same guard as the analytics loop: a poll slower than its
+			// interval must not chain straight into the next one.
+			select {
+			case <-tick.C:
+			default:
+			}
 		case <-flushTick.C:
 			t.flush()
 		}

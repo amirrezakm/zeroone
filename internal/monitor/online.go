@@ -64,7 +64,7 @@ func Online(ctx context.Context, runner system.Runner, windowSeconds int, ports 
 		ActiveByPort:  map[int]int{},
 	}
 
-	res, err := runner.Run(ctx, "journalctl", "-u", "xray",
+	stdout, err := readJournal(ctx, runner, "-u", "xray",
 		"--since", fmt.Sprintf("%d seconds ago", windowSeconds),
 		"--output=short-iso", "--no-pager")
 	if err != nil {
@@ -80,7 +80,7 @@ func Online(ctx context.Context, runner system.Runner, windowSeconds int, ports 
 	buckets := map[string]*bucket{}
 
 	clientIPs := map[string]bool{}
-	for _, line := range strings.Split(res.Stdout, "\n") {
+	for _, line := range strings.Split(stdout, "\n") {
 		if !strings.Contains(line, " accepted ") {
 			continue
 		}
