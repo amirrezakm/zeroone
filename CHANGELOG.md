@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.5.0 — 2026-08-15
+
+### Features
+
+- support vless-tcp outbounds and a configurable direct device (e6369cc)
+- order client endpoints first and allow hiding legacy links (ee99cf3)
+
+### Bug Fixes
+
+- await cache invalidation before closing the add-user dialog (87a852a)
+
+### Performance
+
+- coalesce and serialize journalctl scans (1fe6662)
+
 ## v0.4.1 — 2026-05-25
 
 ### Bug Fixes
