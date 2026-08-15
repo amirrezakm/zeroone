@@ -63,6 +63,14 @@ func TestSupervisorStartAndRestart(t *testing.T) {
 		t.Fatalf("expected pid to change after restart, still %d", firstPID)
 	}
 
+	// Wait for the child to actually reach its echo before shutting down.
+	// The supervisor SIGTERMs it within milliseconds of start, so asserting
+	// on log contents without waiting races the shell reaching that line.
+	waitFor(t, 3*time.Second, func() bool {
+		b, err := os.ReadFile(logPath)
+		return err == nil && len(b) > 0
+	})
+
 	cancel()
 	select {
 	case <-done:
