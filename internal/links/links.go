@@ -34,7 +34,7 @@ func linkName(parts ...string) string {
 		if p == "" {
 			continue
 		}
-		out += " · " + prettifyName(p)
+		out += " " + prettifyName(p)
 	}
 	return out
 }
@@ -52,6 +52,10 @@ func prettifyName(s string) string {
 		switch lower {
 		case "ws":
 			tokens[i] = "WS"
+		case "ip":
+			tokens[i] = "IP"
+		case "cdn":
+			tokens[i] = "CDN"
 		case "xhttp":
 			tokens[i] = "XHTTP"
 		case "splithttp":
@@ -79,17 +83,11 @@ func VLESS(cfg stack.Config, user stack.User) []Link {
 			vlessLink(linkName("Limited"), user.UUID, host, user.BandwidthPort, "ws", "/limited/"+user.Email, "", false, stack.XHTTPClientExtra{}),
 		}
 	}
-	out := []Link{
-		vlessLink(linkName("Direct", "WS"), user.UUID, host, cfg.Xray.Inbounds.VLESSWSPort, "ws", "/vless", "", false, stack.XHTTPClientExtra{}),
-	}
-	if cfg.Xray.Inbounds.VLESSXHTTPPort > 0 {
-		path := cfg.Xray.Inbounds.EffectiveVLESSXHTTPPath()
-		mode := cfg.Xray.Inbounds.EffectiveVLESSXHTTPMode()
-		out = append(out, vlessLink(linkName("Direct", "XHTTP"), user.UUID, host, 80, "xhttp", path, mode, false, stack.XHTTPClientExtra{}))
-		if cfg.Xray.Inbounds.VLESSXHTTPLinkCompat {
-			out = append(out, splitHTTPCompatLink(linkName("Direct", "SplitHTTP"), user.UUID, host, 80, path, mode, false))
-		}
-	}
+	// Explicit client endpoints come first because subscription clients often
+	// select the first entry as their default. Operators can therefore put the
+	// fastest domain-fronted endpoint first while keeping legacy IP links as
+	// fallbacks.
+	out := []Link{}
 	for _, ep := range cfg.Server.ClientEndpoints {
 		if !ep.Enabled {
 			continue
@@ -104,13 +102,25 @@ func VLESS(cfg stack.Config, user stack.User) []Link {
 			out = append(out, splitHTTPCompatLink(linkName(ep.Name, "SplitHTTP"), user.UUID, ep.Host, ep.Port, ep.Path, mode, ep.TLS))
 		}
 	}
+	if cfg.Server.DisableLegacyDirectLinks {
+		return out
+	}
+	out = append(out, vlessLink(linkName("Direct", "WS"), user.UUID, host, cfg.Xray.Inbounds.VLESSWSPort, "ws", "/vless", "", false, stack.XHTTPClientExtra{}))
+	if cfg.Xray.Inbounds.VLESSXHTTPPort > 0 {
+		path := cfg.Xray.Inbounds.EffectiveVLESSXHTTPPath()
+		mode := cfg.Xray.Inbounds.EffectiveVLESSXHTTPMode()
+		out = append(out, vlessLink(linkName("Direct", "XHTTP"), user.UUID, host, 80, "xhttp", path, mode, false, stack.XHTTPClientExtra{}))
+		if cfg.Xray.Inbounds.VLESSXHTTPLinkCompat {
+			out = append(out, splitHTTPCompatLink(linkName("Direct", "SplitHTTP"), user.UUID, host, 80, path, mode, false))
+		}
+	}
 	return out
 }
 
 func SOCKS(cfg stack.Config, socks stack.SOCKSInbound) []Link {
 	host := cfg.Server.PublicIP
 	auth := url.QueryEscape(socks.Username) + ":" + url.QueryEscape(socks.Password)
-	name := url.QueryEscape(socks.Username + "-socks")
+	name := url.PathEscape(socks.Username + "-socks")
 	return []Link{
 		{Name: "SOCKS5 URI", URL: fmt.Sprintf("socks5://%s@%s:%d#%s", auth, host, socks.Port, name)},
 		{Name: "Host", URL: fmt.Sprintf("%s:%d", host, socks.Port)},
@@ -139,7 +149,7 @@ func vlessLink(name, uuid, host string, port int, network, path, mode string, tl
 			values.Set("extra", blob)
 		}
 	}
-	return Link{Name: name, URL: fmt.Sprintf("vless://%s@%s:%d?%s#%s", uuid, host, port, values.Encode(), url.QueryEscape(name))}
+	return Link{Name: name, URL: fmt.Sprintf("vless://%s@%s:%d?%s#%s", uuid, host, port, values.Encode(), url.PathEscape(name))}
 }
 
 // splitHTTPCompatLink emits the Shadowrocket-friendly variant of an xhttp
@@ -163,7 +173,7 @@ func splitHTTPCompatLink(name, uuid, host string, port int, path, mode string, t
 	if mode != "" {
 		values.Set("mode", mode)
 	}
-	return Link{Name: name, URL: fmt.Sprintf("vless://%s@%s:%d?%s#%s", uuid, host, port, values.Encode(), url.QueryEscape(name))}
+	return Link{Name: name, URL: fmt.Sprintf("vless://%s@%s:%d?%s#%s", uuid, host, port, values.Encode(), url.PathEscape(name))}
 }
 
 // encodeXHTTPExtra renders the client xhttp tuning as a compact JSON
@@ -173,6 +183,12 @@ func encodeXHTTPExtra(e stack.XHTTPClientExtra) string {
 	obj := map[string]any{}
 	if v := xhttpRangeOrInt(e.XPaddingBytes); v != nil {
 		obj["xPaddingBytes"] = v
+	}
+	if v := xhttpRangeOrInt(e.ScMaxEachPostBytes); v != nil {
+		obj["scMaxEachPostBytes"] = v
+	}
+	if v := xhttpRangeOrInt(e.ScMinPostsIntervalMs); v != nil {
+		obj["scMinPostsIntervalMs"] = v
 	}
 	if e.NoSSEHeader != nil {
 		obj["noSSEHeader"] = *e.NoSSEHeader

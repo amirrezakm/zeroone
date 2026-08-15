@@ -8,11 +8,13 @@
         "port": 443,
         "network": "xhttp",
         "path": "/api/v1/events",
-        "mode": "stream-up",
+        "mode": "packet-up",
         "tls": true,
         "enabled": true,
         "extra": {
           "x_padding_bytes": "100-1000",
+          "sc_max_each_post_bytes": "1000000",
+          "sc_min_posts_interval_ms": "2-5",
           "xmux": {
             "max_concurrency": "16-24",
             "c_max_lifetime_ms": 60000,

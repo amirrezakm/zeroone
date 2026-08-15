@@ -323,20 +323,21 @@ type TelegramSink struct {
 }
 
 type ServerConfig struct {
-	PublicIP            string           `json:"public_ip"`
-	ClientEndpoints     []ClientEndpoint `json:"client_endpoints,omitempty"`
-	AdminListen         string           `json:"admin_listen"`
-	XrayConfigPath      string           `json:"xray_config_path"`
-	XrayBinary          string           `json:"xray_binary"`
-	BackupDir           string           `json:"backup_dir"`
-	UserUsagePath       string           `json:"user_usage_path"`
-	SocksUsagePath      string           `json:"socks_usage_path"`
-	UIPath              string           `json:"ui_path,omitempty"`
-	BandwidthDevice     string           `json:"bandwidth_device,omitempty"`
-	BandwidthConfigPath string           `json:"bandwidth_config_path,omitempty"`
-	FailoverStatePath   string           `json:"failover_state_path,omitempty"`
-	FailoverHistoryPath string           `json:"failover_history_path,omitempty"`
-	DestinationsPath    string           `json:"destinations_path,omitempty"`
+	PublicIP                 string           `json:"public_ip"`
+	ClientEndpoints          []ClientEndpoint `json:"client_endpoints,omitempty"`
+	DisableLegacyDirectLinks bool             `json:"disable_legacy_direct_links,omitempty"`
+	AdminListen              string           `json:"admin_listen"`
+	XrayConfigPath           string           `json:"xray_config_path"`
+	XrayBinary               string           `json:"xray_binary"`
+	BackupDir                string           `json:"backup_dir"`
+	UserUsagePath            string           `json:"user_usage_path"`
+	SocksUsagePath           string           `json:"socks_usage_path"`
+	UIPath                   string           `json:"ui_path,omitempty"`
+	BandwidthDevice          string           `json:"bandwidth_device,omitempty"`
+	BandwidthConfigPath      string           `json:"bandwidth_config_path,omitempty"`
+	FailoverStatePath        string           `json:"failover_state_path,omitempty"`
+	FailoverHistoryPath      string           `json:"failover_history_path,omitempty"`
+	DestinationsPath         string           `json:"destinations_path,omitempty"`
 	// XrayInstallDir is the writable override tree that holds binaries
 	// and geo files installed by the panel "Update Xray" flow. Empty
 	// means use the default /var/lib/zeroone/xray (set by the
@@ -364,10 +365,12 @@ type ClientEndpoint struct {
 // directly to xray's xhttp outbound. Fields are translated to xray's
 // camelCase names at emit time; leave any field zero/nil to omit.
 type XHTTPClientExtra struct {
-	XPaddingBytes string        `json:"x_padding_bytes,omitempty"`
-	NoSSEHeader   *bool         `json:"no_sse_header,omitempty"`
-	NoGRPCHeader  *bool         `json:"no_grpc_header,omitempty"`
-	Xmux          *XmuxSettings `json:"xmux,omitempty"`
+	XPaddingBytes        string        `json:"x_padding_bytes,omitempty"`
+	ScMaxEachPostBytes   string        `json:"sc_max_each_post_bytes,omitempty"`
+	ScMinPostsIntervalMs string        `json:"sc_min_posts_interval_ms,omitempty"`
+	NoSSEHeader          *bool         `json:"no_sse_header,omitempty"`
+	NoGRPCHeader         *bool         `json:"no_grpc_header,omitempty"`
+	Xmux                 *XmuxSettings `json:"xmux,omitempty"`
 }
 
 // XmuxSettings tunes xray's HTTP multiplexing for xhttp outbounds.
@@ -877,6 +880,12 @@ func (t XHTTPInboundTuning) validate(prefix string) error {
 
 func (e XHTTPClientExtra) validate(prefix string) error {
 	if err := validateRangeOrInt(prefix+".x_padding_bytes", e.XPaddingBytes); err != nil {
+		return err
+	}
+	if err := validateRangeOrInt(prefix+".sc_max_each_post_bytes", e.ScMaxEachPostBytes); err != nil {
+		return err
+	}
+	if err := validateRangeOrInt(prefix+".sc_min_posts_interval_ms", e.ScMinPostsIntervalMs); err != nil {
 		return err
 	}
 	if e.Xmux != nil {

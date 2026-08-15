@@ -1,6 +1,9 @@
 package stack
 
-import "testing"
+import (
+	"encoding/hex"
+	"testing"
+)
 
 func TestNormalizeDomainRule(t *testing.T) {
 	cases := map[string]string{
@@ -41,6 +44,23 @@ func baseTestConfig() Config {
 			Outbounds: OutboundSet{Proxy: Outbound{Tag: "proxy"}},
 			Users:     []User{{Email: "amir", UUID: "uuid", Enabled: true}},
 		},
+	}
+}
+
+func TestAddUserGeneratesSubscriptionToken(t *testing.T) {
+	cfg := baseTestConfig()
+	if err := cfg.AddUser("testuser", "00000000-0000-4000-8000-000000000001"); err != nil {
+		t.Fatal(err)
+	}
+	got := cfg.Xray.Users[len(cfg.Xray.Users)-1]
+	if got.Email != "testuser" || got.UUID != "00000000-0000-4000-8000-000000000001" {
+		t.Fatalf("unexpected user: %+v", got)
+	}
+	if len(got.SubToken) != 32 {
+		t.Fatalf("subscription token length = %d, want 32", len(got.SubToken))
+	}
+	if _, err := hex.DecodeString(got.SubToken); err != nil {
+		t.Fatalf("subscription token is not hex: %q", got.SubToken)
 	}
 }
 

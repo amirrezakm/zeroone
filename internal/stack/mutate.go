@@ -40,7 +40,12 @@ func (c *Config) AddUser(email, uuid string) error {
 			return fmt.Errorf("user %q already exists", email)
 		}
 	}
-	c.Xray.Users = append(c.Xray.Users, User{Email: email, UUID: uuid, Enabled: true})
+	c.Xray.Users = append(c.Xray.Users, User{
+		Email:    email,
+		UUID:     uuid,
+		Enabled:  true,
+		SubToken: randomToken(32),
+	})
 	return c.Validate()
 }
 
