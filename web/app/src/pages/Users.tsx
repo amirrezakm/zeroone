@@ -1319,7 +1319,7 @@ function AddUserDialog({ onClose }: { onClose: () => void }) {
     try {
       await post("/api/users", { email });
       toast.show("User added", "ok");
-      qc.invalidateQueries({ queryKey: ["summary"] });
+      await qc.invalidateQueries({ queryKey: ["summary"] });
       onClose();
     } catch (err: any) {
       toast.show(`Add failed: ${err?.message}`, "bad");
