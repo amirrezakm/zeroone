@@ -55,11 +55,23 @@ export type ClientEndpoint = {
   name: string;
   host: string;
   port: number;
-  network: "ws" | "xhttp";
+  network: "ws" | "xhttp" | "tcp" | "raw" | "udp";
   path: string;
   mode?: "auto" | "packet-up" | "stream-up" | "stream-one";
   tls: boolean;
   enabled: boolean;
+  // Non-HTTP endpoints. Kept optional so existing ws/xhttp entries are
+  // unaffected; the form preserves them via object spread on edit/save.
+  protocol?: "" | "vless" | "hysteria2";
+  security?: "" | "tls" | "reality";
+  sni?: string;
+  fingerprint?: string;
+  public_key?: string;
+  short_id?: string;
+  flow?: string;
+  spider_x?: string;
+  up_mbps?: number;
+  down_mbps?: number;
 };
 
 export type ClientEndpointHealth = {
