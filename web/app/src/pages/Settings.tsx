@@ -363,7 +363,9 @@ function ClientEndpointsPanel() {
               <select
                 className="input"
                 value={form.network}
-                onChange={(e) => setForm({ ...form, network: e.target.value as ClientEndpoint["network"] })}
+                onChange={(e) =>
+                  setForm({ ...form, network: e.target.value as ClientEndpoint["network"] })
+                }
               >
                 <option value="ws">WS</option>
                 <option value="xhttp">XHTTP</option>
@@ -389,7 +391,11 @@ function ClientEndpointsPanel() {
               value={form.path}
               onChange={(e) => setForm({ ...form, path: e.target.value })}
               required={form.network === "ws" || form.network === "xhttp"}
-              placeholder={form.network === "ws" || form.network === "xhttp" ? "" : "not used for tcp/udp endpoints"}
+              placeholder={
+                form.network === "ws" || form.network === "xhttp"
+                  ? ""
+                  : "not used for tcp/udp endpoints"
+              }
             />
           </div>
           {form.network === "xhttp" && (

@@ -342,9 +342,6 @@ func parseLink(raw string) *parsed {
 	return p
 }
 
-// parseVLESS is kept for callers that predate hysteria2 support.
-func parseVLESS(raw string) *parsed { return parseLink(raw) }
-
 // yamlString quotes a value if it contains characters that would confuse
 // a YAML scalar parser (colons, leading/trailing whitespace, etc.). Keeps
 // the output readable for safe values, safe for unsafe ones.
