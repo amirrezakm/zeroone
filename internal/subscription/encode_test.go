@@ -212,3 +212,45 @@ func TestHandlePortalServesHTMLWithUserData(t *testing.T) {
 		t.Fatalf("portal HTML missing sub URL")
 	}
 }
+
+// REALITY and hysteria2 links used to be degraded by these encoders (reality
+// rendered as plain tcp, hysteria2 dropped), so Karing/Hiddify users could
+// not connect through them. Pin the proper rendering.
+func TestEncodeClashAndSingBoxRenderRealityAndHysteria2(t *testing.T) {
+	all := []links.Link{
+		{Name: "R", URL: "vless://uuid@203.0.113.1:443?encryption=none&flow=xtls-rprx-vision&fp=chrome&headerType=none&pbk=PBK&security=reality&sid=0123abcd&sni=www.example.com&spx=%2F&type=tcp#R"},
+		{Name: "H", URL: "hysteria2://uuid@203.0.113.1:8443/?downmbps=100&sni=edge.example.com&upmbps=50#H"},
+	}
+	y := string(EncodeClash(all))
+	for _, want := range []string{"reality-opts:", "public-key: PBK", "short-id: 0123abcd", "flow: xtls-rprx-vision", "servername: www.example.com", "type: hysteria2", "password: uuid", "sni: edge.example.com", "up: 50", "down: 100"} {
+		if !strings.Contains(y, want) {
+			t.Fatalf("clash output missing %q:\n%s", want, y)
+		}
+	}
+	var sb struct {
+		Outbounds []map[string]any `json:"outbounds"`
+	}
+	if err := json.Unmarshal(EncodeSingBox(all), &sb); err != nil {
+		t.Fatal(err)
+	}
+	var sawReality, sawHy bool
+	for _, ob := range sb.Outbounds {
+		switch ob["tag"] {
+		case "R":
+			tls, _ := ob["tls"].(map[string]any)
+			re, _ := tls["reality"].(map[string]any)
+			if re["public_key"] != "PBK" || re["short_id"] != "0123abcd" || ob["flow"] != "xtls-rprx-vision" {
+				t.Fatalf("bad reality outbound: %v", ob)
+			}
+			sawReality = true
+		case "H":
+			if ob["type"] != "hysteria2" || ob["password"] != "uuid" || ob["up_mbps"] != float64(50) || ob["down_mbps"] != float64(100) {
+				t.Fatalf("bad hysteria2 outbound: %v", ob)
+			}
+			sawHy = true
+		}
+	}
+	if !sawReality || !sawHy {
+		t.Fatalf("missing outbounds: reality=%v hysteria2=%v", sawReality, sawHy)
+	}
+}

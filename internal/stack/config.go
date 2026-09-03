@@ -357,6 +357,37 @@ type ClientEndpoint struct {
 	Enabled    bool             `json:"enabled"`
 	Extra      XHTTPClientExtra `json:"extra,omitempty"`
 	LinkCompat bool             `json:"link_compat,omitempty"`
+
+	// Protocol selects the share-link scheme. Empty means VLESS; "hysteria2"
+	// emits a hysteria2:// link and ignores the VLESS transport fields.
+	Protocol string `json:"protocol,omitempty"`
+	// Security refines VLESS stream security. "" and "tls" follow the TLS
+	// flag; "reality" emits a REALITY link built from PublicKey, ShortID,
+	// SNI, Fingerprint, Flow and SpiderX over a tcp/raw network.
+	Security    string `json:"security,omitempty"`
+	SNI         string `json:"sni,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	PublicKey   string `json:"public_key,omitempty"`
+	ShortID     string `json:"short_id,omitempty"`
+	Flow        string `json:"flow,omitempty"`
+	SpiderX     string `json:"spider_x,omitempty"`
+	// Hysteria2 bandwidth hints, published as upmbps/downmbps.
+	UpMbps   int `json:"up_mbps,omitempty"`
+	DownMbps int `json:"down_mbps,omitempty"`
+}
+
+// IsHysteria2 reports whether the endpoint publishes a hysteria2:// link.
+func (e ClientEndpoint) IsHysteria2() bool { return e.Protocol == "hysteria2" }
+
+// IsReality reports whether the endpoint publishes a VLESS REALITY link.
+func (e ClientEndpoint) IsReality() bool { return e.Security == "reality" }
+
+// EffectiveSNI returns the TLS server name, defaulting to the host.
+func (e ClientEndpoint) EffectiveSNI() string {
+	if e.SNI != "" {
+		return e.SNI
+	}
+	return e.Host
 }
 
 // XHTTPClientExtra holds the client-side xhttp knobs that get serialized
@@ -693,11 +724,41 @@ func (c Config) Validate() error {
 		if ep.Port < 1 || ep.Port > 65535 {
 			return fmt.Errorf("client endpoint %q port is out of range", ep.Name)
 		}
-		if ep.Network != "ws" && ep.Network != "xhttp" {
-			return fmt.Errorf("client endpoint %q network must be ws or xhttp", ep.Name)
+		switch ep.Network {
+		case "ws", "xhttp", "tcp", "raw", "udp":
+		default:
+			return fmt.Errorf("client endpoint %q network must be ws, xhttp, tcp, raw or udp", ep.Name)
 		}
-		if ep.Path == "" || ep.Path[0] != '/' {
-			return fmt.Errorf("client endpoint %q path must start with /", ep.Name)
+		switch ep.Protocol {
+		case "", "vless", "hysteria2":
+		default:
+			return fmt.Errorf("client endpoint %q protocol must be vless or hysteria2", ep.Name)
+		}
+		switch ep.Security {
+		case "", "tls", "reality":
+		default:
+			return fmt.Errorf("client endpoint %q security must be tls or reality", ep.Name)
+		}
+		switch {
+		case ep.IsHysteria2():
+			if ep.Network != "udp" {
+				return fmt.Errorf("client endpoint %q hysteria2 requires network udp", ep.Name)
+			}
+			if ep.UpMbps < 0 || ep.DownMbps < 0 {
+				return fmt.Errorf("client endpoint %q bandwidth must not be negative", ep.Name)
+			}
+		case ep.IsReality():
+			if ep.Network != "tcp" && ep.Network != "raw" {
+				return fmt.Errorf("client endpoint %q reality requires network tcp or raw", ep.Name)
+			}
+			if ep.PublicKey == "" {
+				return fmt.Errorf("client endpoint %q reality requires public_key", ep.Name)
+			}
+		case ep.Network == "ws" || ep.Network == "xhttp":
+			// Only HTTP-shaped transports carry a path.
+			if ep.Path == "" || ep.Path[0] != '/' {
+				return fmt.Errorf("client endpoint %q path must start with /", ep.Name)
+			}
 		}
 		if ep.Mode != "" {
 			switch ep.Mode {

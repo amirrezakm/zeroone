@@ -1,6 +1,6 @@
 // Package subscription renders per-user subscription content in the
-// formats VPN clients expect: a base64-encoded list of vless:// URIs
-// (the universal baseline), Clash YAML, and sing-box JSON.
+// formats VPN clients expect: a base64-encoded list of share URIs (the
+// universal baseline), Clash YAML, and sing-box JSON.
 //
 // Content negotiation lives in the HTTP handler (server.go); the encoders
 // here are pure functions over already-generated link lists so they're
@@ -80,8 +80,8 @@ func EncodeBase64(all []links.Link) []byte {
 
 // EncodeClash renders a minimal Clash Meta / Mihomo YAML with a `proxies:`
 // list and a single `proxy-groups:` selector named "ZeroOne" so the user
-// can pick which edge they want. Each proxy entry is decoded from the
-// vless:// URI into Clash's native VLESS schema.
+// can pick which edge they want. Each proxy entry is decoded from its share
+// URI into Clash's native schema (vless, vless+reality, hysteria2).
 //
 // Only fields that meaningfully change client behavior are emitted. Clash
 // Meta tolerates missing optional fields (it applies its own defaults),
@@ -91,13 +91,29 @@ func EncodeClash(all []links.Link) []byte {
 	buf.WriteString("proxies:\n")
 	names := make([]string, 0, len(all))
 	for _, l := range all {
-		p := parseVLESS(l.URL)
+		p := parseLink(l.URL)
 		if p == nil {
 			continue
 		}
 		name := yamlString(l.Name)
 		names = append(names, l.Name)
 		fmt.Fprintf(&buf, "  - name: %s\n", name)
+		if p.scheme == "hysteria2" {
+			fmt.Fprintf(&buf, "    type: hysteria2\n")
+			fmt.Fprintf(&buf, "    server: %s\n", yamlString(p.host))
+			fmt.Fprintf(&buf, "    port: %d\n", p.port)
+			fmt.Fprintf(&buf, "    password: %s\n", p.uuid)
+			if p.sni != "" {
+				fmt.Fprintf(&buf, "    sni: %s\n", yamlString(p.sni))
+			}
+			if p.upMbps != "" {
+				fmt.Fprintf(&buf, "    up: %s\n", p.upMbps)
+			}
+			if p.downMbps != "" {
+				fmt.Fprintf(&buf, "    down: %s\n", p.downMbps)
+			}
+			continue
+		}
 		fmt.Fprintf(&buf, "    type: vless\n")
 		fmt.Fprintf(&buf, "    server: %s\n", yamlString(p.host))
 		fmt.Fprintf(&buf, "    port: %d\n", p.port)
@@ -109,7 +125,17 @@ func EncodeClash(all []links.Link) []byte {
 			if p.sni != "" {
 				fmt.Fprintf(&buf, "    servername: %s\n", yamlString(p.sni))
 			}
-			fmt.Fprintf(&buf, "    client-fingerprint: chrome\n")
+			fmt.Fprintf(&buf, "    client-fingerprint: %s\n", p.fingerprint())
+			if p.reality {
+				fmt.Fprintf(&buf, "    reality-opts:\n")
+				fmt.Fprintf(&buf, "      public-key: %s\n", yamlString(p.pbk))
+				if p.sid != "" {
+					fmt.Fprintf(&buf, "      short-id: %s\n", yamlString(p.sid))
+				}
+			}
+			if p.flow != "" {
+				fmt.Fprintf(&buf, "    flow: %s\n", p.flow)
+			}
 		}
 		switch p.transport {
 		case "ws":
@@ -150,18 +176,36 @@ func EncodeSingBox(all []links.Link) []byte {
 	outbounds := []map[string]any{}
 	tags := []string{}
 	for _, l := range all {
-		p := parseVLESS(l.URL)
+		p := parseLink(l.URL)
 		if p == nil {
 			continue
 		}
 		tags = append(tags, l.Name)
+		if p.scheme == "hysteria2" {
+			ob := map[string]any{
+				"type":        "hysteria2",
+				"tag":         l.Name,
+				"server":      p.host,
+				"server_port": p.port,
+				"password":    p.uuid,
+				"tls":         map[string]any{"enabled": true, "server_name": p.sni},
+			}
+			if n, err := strconv.Atoi(p.upMbps); err == nil && n > 0 {
+				ob["up_mbps"] = n
+			}
+			if n, err := strconv.Atoi(p.downMbps); err == nil && n > 0 {
+				ob["down_mbps"] = n
+			}
+			outbounds = append(outbounds, ob)
+			continue
+		}
 		ob := map[string]any{
 			"type":            "vless",
 			"tag":             l.Name,
 			"server":          p.host,
 			"server_port":     p.port,
 			"uuid":            p.uuid,
-			"flow":            "",
+			"flow":            p.flow,
 			"packet_encoding": "xudp",
 		}
 		switch p.transport {
@@ -185,14 +229,18 @@ func EncodeSingBox(all []links.Link) []byte {
 			ob["transport"] = t
 		}
 		if p.tls {
-			ob["tls"] = map[string]any{
+			tls := map[string]any{
 				"enabled":     true,
 				"server_name": p.sni,
 				"utls": map[string]any{
 					"enabled":     true,
-					"fingerprint": "chrome",
+					"fingerprint": p.fingerprint(),
 				},
 			}
+			if p.reality {
+				tls["reality"] = map[string]any{"enabled": true, "public_key": p.pbk, "short_id": p.sid}
+			}
+			ob["tls"] = tls
 		}
 		outbounds = append(outbounds, ob)
 	}
@@ -214,9 +262,10 @@ func EncodeSingBox(all []links.Link) []byte {
 	return b
 }
 
-// parsed holds the subset of vless:// query params the encoders care about.
+// parsed holds the subset of share-URI fields the encoders care about.
 type parsed struct {
-	uuid       string
+	scheme     string // vless | hysteria2
+	uuid       string // VLESS id, or the hysteria2 password
 	host       string
 	port       int
 	transport  string // ws | xhttp | splithttp | tcp
@@ -224,15 +273,33 @@ type parsed struct {
 	hostHeader string
 	sni        string
 	tls        bool
+	reality    bool
 	mode       string
+	flow       string
+	fp         string
+	pbk        string
+	sid        string
+	upMbps     string
+	downMbps   string
 }
 
-// parseVLESS extracts the fields we need from a vless:// URL. Returns nil
-// on parse failure rather than erroring — the caller skips malformed
-// entries silently so one bad link doesn't poison the whole subscription.
-func parseVLESS(raw string) *parsed {
+func (p *parsed) fingerprint() string {
+	if p.fp != "" {
+		return p.fp
+	}
+	return "chrome"
+}
+
+// parseLink extracts the fields we need from a vless:// or hysteria2:// URL.
+// Returns nil on parse failure rather than erroring — the caller skips
+// malformed entries silently so one bad link doesn't poison the whole
+// subscription.
+func parseLink(raw string) *parsed {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "vless" {
+	if err != nil {
+		return nil
+	}
+	if u.Scheme != "vless" && u.Scheme != "hysteria2" {
 		return nil
 	}
 	portInt := 0
@@ -240,22 +307,43 @@ func parseVLESS(raw string) *parsed {
 		portInt, _ = strconv.Atoi(p)
 	}
 	q := u.Query()
+	p := &parsed{
+		scheme: u.Scheme,
+		uuid:   u.User.Username(),
+		host:   u.Hostname(),
+		port:   portInt,
+		sni:    q.Get("sni"),
+	}
+	if u.Scheme == "hysteria2" {
+		p.tls = true
+		p.upMbps = q.Get("upmbps")
+		p.downMbps = q.Get("downmbps")
+		return p
+	}
 	tr := q.Get("type")
 	if tr == "" {
 		tr = "tcp"
 	}
-	return &parsed{
-		uuid:       u.User.Username(),
-		host:       u.Hostname(),
-		port:       portInt,
-		transport:  tr,
-		path:       q.Get("path"),
-		hostHeader: q.Get("host"),
-		sni:        q.Get("sni"),
-		tls:        q.Get("security") == "tls",
-		mode:       q.Get("mode"),
+	p.transport = tr
+	p.path = q.Get("path")
+	p.hostHeader = q.Get("host")
+	p.mode = q.Get("mode")
+	p.flow = q.Get("flow")
+	p.fp = q.Get("fp")
+	p.pbk = q.Get("pbk")
+	p.sid = q.Get("sid")
+	switch q.Get("security") {
+	case "tls":
+		p.tls = true
+	case "reality":
+		p.tls = true
+		p.reality = true
 	}
+	return p
 }
+
+// parseVLESS is kept for callers that predate hysteria2 support.
+func parseVLESS(raw string) *parsed { return parseLink(raw) }
 
 // yamlString quotes a value if it contains characters that would confuse
 // a YAML scalar parser (colons, leading/trailing whitespace, etc.). Keeps

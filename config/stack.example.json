@@ -50,6 +50,38 @@
           }
         },
         "link_compat": true
+      },
+      {
+        "name": "reality-vision",
+        "host": "203.0.113.1",
+        "port": 443,
+        "network": "tcp",
+        "path": "",
+        "tls": false,
+        "security": "reality",
+        "sni": "www.example.com",
+        "fingerprint": "chrome",
+        "public_key": "REPLACE_WITH_xray_x25519_PUBLIC_KEY",
+        "short_id": "0123abcd",
+        "flow": "xtls-rprx-vision",
+        "spider_x": "/",
+        "enabled": false,
+        "extra": {}
+      },
+      {
+        "name": "hysteria2-udp",
+        "protocol": "hysteria2",
+        "host": "203.0.113.1",
+        "port": 8443,
+        "network": "udp",
+        "path": "",
+        "tls": true,
+        "security": "tls",
+        "sni": "edge.example.com",
+        "up_mbps": 50,
+        "down_mbps": 100,
+        "enabled": false,
+        "extra": {}
       }
     ],
     "admin_listen": "127.0.0.1:8091",

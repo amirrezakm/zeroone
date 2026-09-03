@@ -93,6 +93,14 @@ func VLESS(cfg stack.Config, user stack.User) []Link {
 			continue
 		}
 		name := linkName(ep.Name)
+		switch {
+		case ep.IsHysteria2():
+			out = append(out, hysteria2Link(name, user.UUID, ep))
+			continue
+		case ep.IsReality():
+			out = append(out, realityLink(name, user.UUID, ep))
+			continue
+		}
 		mode := ep.Mode
 		if ep.Network == "xhttp" && mode == "" {
 			mode = cfg.Xray.Inbounds.EffectiveVLESSXHTTPMode()
@@ -150,6 +158,54 @@ func vlessLink(name, uuid, host string, port int, network, path, mode string, tl
 		}
 	}
 	return Link{Name: name, URL: fmt.Sprintf("vless://%s@%s:%d?%s#%s", uuid, host, port, values.Encode(), url.PathEscape(name))}
+}
+
+// realityLink emits a VLESS REALITY share link. Parameter names follow the
+// xray share-link convention every mainstream client parses (pbk, sid, sni,
+// fp, spx, flow) and url.Values sorts them, so the output is stable. The
+// network is always published as "tcp": clients understand that universally,
+// while "raw" (xray's newer name for the same transport) is not yet accepted
+// by all of them.
+func realityLink(name, uuid string, ep stack.ClientEndpoint) Link {
+	values := url.Values{}
+	values.Set("encryption", "none")
+	values.Set("security", "reality")
+	values.Set("type", "tcp")
+	values.Set("headerType", "none")
+	values.Set("sni", ep.EffectiveSNI())
+	fp := ep.Fingerprint
+	if fp == "" {
+		fp = "chrome"
+	}
+	values.Set("fp", fp)
+	values.Set("pbk", ep.PublicKey)
+	if ep.ShortID != "" {
+		values.Set("sid", ep.ShortID)
+	}
+	if ep.Flow != "" {
+		values.Set("flow", ep.Flow)
+	}
+	spx := ep.SpiderX
+	if spx == "" {
+		spx = "/"
+	}
+	values.Set("spx", spx)
+	return Link{Name: name, URL: fmt.Sprintf("vless://%s@%s:%d?%s#%s", uuid, ep.Host, ep.Port, values.Encode(), url.PathEscape(name))}
+}
+
+// hysteria2Link emits a hysteria2:// share link. The user's UUID doubles as
+// the hysteria2 password, matching the server-side inbound. Bandwidth hints
+// are optional and omitted when zero.
+func hysteria2Link(name, uuid string, ep stack.ClientEndpoint) Link {
+	values := url.Values{}
+	values.Set("sni", ep.EffectiveSNI())
+	if ep.UpMbps > 0 {
+		values.Set("upmbps", strconv.Itoa(ep.UpMbps))
+	}
+	if ep.DownMbps > 0 {
+		values.Set("downmbps", strconv.Itoa(ep.DownMbps))
+	}
+	return Link{Name: name, URL: fmt.Sprintf("hysteria2://%s@%s:%d/?%s#%s", uuid, ep.Host, ep.Port, values.Encode(), url.PathEscape(name))}
 }
 
 // splitHTTPCompatLink emits the Shadowrocket-friendly variant of an xhttp

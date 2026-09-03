@@ -215,3 +215,34 @@ func TestVLESSEmitsSplitHTTPCompatLinks(t *testing.T) {
 		}
 	}
 }
+
+// The two exact-match tests below pin the REALITY and hysteria2 link formats
+// to what production clients already consume; any change here is a
+// compatibility break for every subscribed device.
+func TestVLESSEmitsRealityEndpointExactly(t *testing.T) {
+	cfg := stack.Config{Server: stack.ServerConfig{PublicIP: "203.0.113.1", DisableLegacyDirectLinks: true,
+		ClientEndpoints: []stack.ClientEndpoint{{Name: "reality-vision", Host: "203.0.113.1", Port: 443, Network: "tcp", Security: "reality",
+			SNI: "www.example.com", Fingerprint: "chrome", PublicKey: "PBK", ShortID: "0123abcd", Flow: "xtls-rprx-vision", SpiderX: "/", Enabled: true}}}}
+	got := VLESS(cfg, stack.User{Email: "ali", UUID: "uuid", Enabled: true})
+	if len(got) != 1 {
+		t.Fatalf("expected exactly one link, got %d", len(got))
+	}
+	want := "vless://uuid@203.0.113.1:443?encryption=none&flow=xtls-rprx-vision&fp=chrome&headerType=none&pbk=PBK&security=reality&sid=0123abcd&sni=www.example.com&spx=%2F&type=tcp#ZeroOne%20Reality%20Vision"
+	if got[0].URL != want {
+		t.Fatalf("reality link\n got %s\nwant %s", got[0].URL, want)
+	}
+}
+
+func TestVLESSEmitsHysteria2EndpointExactly(t *testing.T) {
+	cfg := stack.Config{Server: stack.ServerConfig{PublicIP: "203.0.113.1", DisableLegacyDirectLinks: true,
+		ClientEndpoints: []stack.ClientEndpoint{{Name: "hysteria2-udp", Protocol: "hysteria2", Host: "203.0.113.1", Port: 8443, Network: "udp",
+			TLS: true, Security: "tls", SNI: "edge.example.com", UpMbps: 50, DownMbps: 100, Enabled: true}}}}
+	got := VLESS(cfg, stack.User{Email: "ali", UUID: "uuid", Enabled: true})
+	if len(got) != 1 {
+		t.Fatalf("expected exactly one link, got %d", len(got))
+	}
+	want := "hysteria2://uuid@203.0.113.1:8443/?downmbps=100&sni=edge.example.com&upmbps=50#ZeroOne%20Hysteria2%20UDP"
+	if got[0].URL != want {
+		t.Fatalf("hysteria2 link\n got %s\nwant %s", got[0].URL, want)
+	}
+}

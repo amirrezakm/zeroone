@@ -89,7 +89,7 @@ func TestUpsertClientEndpointDefaultsAndValidates(t *testing.T) {
 	if got.Host != "edge.example.com" || got.Port != 443 || got.Network != "ws" || got.Path != "/vless" {
 		t.Fatalf("unexpected endpoint defaults: %+v", got)
 	}
-	if err := cfg.UpsertClientEndpoint(ClientEndpoint{Name: "pars-pack", Host: "edge.example.com", Port: 443, Network: "tcp", Path: "/vless", TLS: true}); err == nil {
+	if err := cfg.UpsertClientEndpoint(ClientEndpoint{Name: "pars-pack", Host: "edge.example.com", Port: 443, Network: "grpc", Path: "/vless", TLS: true}); err == nil {
 		t.Fatal("invalid network should fail")
 	}
 	if err := cfg.DeleteClientEndpoint("pars-pack"); err != nil {
@@ -97,5 +97,28 @@ func TestUpsertClientEndpointDefaultsAndValidates(t *testing.T) {
 	}
 	if len(cfg.Server.ClientEndpoints) != 0 {
 		t.Fatalf("endpoint should be deleted: %+v", cfg.Server.ClientEndpoints)
+	}
+}
+
+func TestUpsertClientEndpointAcceptsRealityAndHysteria2(t *testing.T) {
+	cfg := baseTestConfig()
+	reality := ClientEndpoint{Name: "reality-vision", Host: "203.0.113.1", Port: 443, Network: "tcp", Security: "reality",
+		SNI: "www.example.com", Fingerprint: "chrome", PublicKey: "PBK", ShortID: "0123abcd", Flow: "xtls-rprx-vision", SpiderX: "/", Enabled: true}
+	if err := cfg.UpsertClientEndpoint(reality); err != nil {
+		t.Fatalf("reality endpoint should be accepted: %v", err)
+	}
+	if got := cfg.Server.ClientEndpoints[0].Path; got != "" {
+		t.Fatalf("reality endpoint must not receive a default path, got %q", got)
+	}
+	hy2 := ClientEndpoint{Name: "hysteria2-udp", Protocol: "hysteria2", Host: "203.0.113.1", Port: 8443, Network: "udp",
+		TLS: true, Security: "tls", SNI: "edge.example.com", UpMbps: 50, DownMbps: 100, Enabled: true}
+	if err := cfg.UpsertClientEndpoint(hy2); err != nil {
+		t.Fatalf("hysteria2 endpoint should be accepted: %v", err)
+	}
+	if err := cfg.UpsertClientEndpoint(ClientEndpoint{Name: "bad-reality", Host: "203.0.113.1", Port: 443, Network: "tcp", Security: "reality", Enabled: true}); err == nil {
+		t.Fatal("reality without public_key should fail")
+	}
+	if err := cfg.UpsertClientEndpoint(ClientEndpoint{Name: "bad-hy2", Host: "203.0.113.1", Port: 8443, Network: "tcp", Protocol: "hysteria2", Enabled: true}); err == nil {
+		t.Fatal("hysteria2 on tcp should fail")
 	}
 }

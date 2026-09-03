@@ -288,7 +288,11 @@ func (c *Config) UpsertClientEndpoint(ep ClientEndpoint) error {
 	if ep.Network == "" {
 		ep.Network = "ws"
 	}
-	if ep.Path == "" {
+	ep.Protocol = strings.TrimSpace(strings.ToLower(ep.Protocol))
+	ep.Security = strings.TrimSpace(strings.ToLower(ep.Security))
+	// Only HTTP-shaped transports carry a path; REALITY (tcp/raw) and
+	// hysteria2 (udp) endpoints legitimately have none.
+	if ep.Path == "" && (ep.Network == "ws" || ep.Network == "xhttp") {
 		if ep.Network == "xhttp" {
 			ep.Path = "/xhttp"
 		} else {
