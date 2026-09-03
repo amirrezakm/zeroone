@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.6.0 — 2026-09-03
+
+### Features
+
+- REALITY and Hysteria2 client endpoints (f33789c)
+
+### Bug Fixes
+
+- let the endpoint editor handle REALITY and Hysteria2 entries (5f95bef)
+
 ## v0.5.0 — 2026-08-15
 
 ### Features
