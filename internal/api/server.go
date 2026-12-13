@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/amirrezakm/zeroone/internal/analytics"
@@ -70,6 +71,7 @@ type Server struct {
 	snispoofStore      *snispoof.Store
 	snispoofSupervisor *snispoof.Supervisor
 	xrayInstaller      *xrayinstall.Installer
+	configMu           sync.RWMutex
 }
 
 func NewServer(cfg stack.Config, configPath string, allowApply bool) http.Handler {
@@ -119,6 +121,8 @@ func NewServerWithOptions(cfg stack.Config, configPath string, allowApply bool, 
 	mux.HandleFunc("POST /api/quota/apply", s.quotaApply)
 	mux.HandleFunc("GET /api/bandwidth/plan", s.bandwidthPlan)
 	mux.HandleFunc("POST /api/bandwidth/apply", s.bandwidthApply)
+	mux.HandleFunc("GET /api/users/deployment", s.userDeployment)
+	mux.HandleFunc("POST /api/users/deployment", s.userDeployment)
 	mux.HandleFunc("POST /api/users", s.addUser)
 	mux.HandleFunc("PUT /api/users", s.updateUser)
 	mux.HandleFunc("DELETE /api/users", s.deleteUser)
@@ -187,7 +191,33 @@ func NewServerWithOptions(cfg stack.Config, configPath string, allowApply bool, 
 	mux.HandleFunc("GET /me/", subscription.HandlePortal(subDeps))
 
 	mux.HandleFunc("GET /", s.ui)
-	return s.tokenAuth(mux)
+	return s.tokenAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// These two handlers never access the cached stack. A long-lived
+		// event stream must not prevent administrative writes.
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && (r.URL.Path == "/api/events" || r.URL.Path == "/api/health") {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			s.configMu.RLock()
+			defer s.configMu.RUnlock()
+		} else {
+			s.configMu.Lock()
+			defer s.configMu.Unlock()
+			// A CLI or inventory change can have landed since daemon startup.
+			current, ok := s.currentConfig(w)
+			if !ok {
+				return
+			}
+			s.cfg = current
+			defer func() {
+				if saved, err := stack.Load(s.configPath); err == nil {
+					s.cfg = *saved
+				}
+			}()
+		}
+		mux.ServeHTTP(w, r)
+	}))
 }
 
 // portalBaseURL reconstructs the absolute URL the client used to reach
@@ -295,7 +325,8 @@ func (s *Server) tokenAuth(next http.Handler) http.Handler {
 			}
 		}
 		if matched != "" {
-			go s.touchToken(matched)
+			// Complete the token write before the handler saves account changes.
+			s.touchToken(matched)
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -323,6 +354,8 @@ func isLoopbackRemote(r *http.Request) bool {
 // It reloads from disk + saves so a CLI-added admin or token can't be
 // silently clobbered by an in-memory write of the stale s.cfg.
 func (s *Server) touchToken(hash string) {
+	s.configMu.Lock()
+	defer s.configMu.Unlock()
 	cfg, err := stack.Load(s.configPath)
 	if err != nil {
 		return
