@@ -3,10 +3,12 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -477,6 +479,12 @@ func (s *Server) usersOnline(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	snap, err := monitor.Online(r.Context(), nil, seconds, s.xrayInboundPorts())
+	if errors.Is(err, exec.ErrNotFound) {
+		// A host without journalctl cannot distinguish offline users from unavailable data.
+		snap.Unavailable = true
+		s.write(w, snap)
+		return
+	}
 	if err != nil {
 		s.fail(w, http.StatusInternalServerError, err)
 		return

@@ -20,34 +20,24 @@ import {
   Unplug,
   X,
 } from "lucide-react";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import QRCode from "qrcode";
+const qrCode = async (value: string) =>
+  (await import("qrcode")).default.toDataURL(value, { width: 220, margin: 1 });
 import PageHeader from "../components/PageHeader";
 import StatusPill from "../components/StatusPill";
 import {
   useApplyBandwidth,
   useApplyQuota,
-  useMetrics,
   useOnline,
   useResetUsage,
   useSyncUsage,
   useSummary,
   useUsage,
-  useUserBandwidth,
 } from "../api/hooks";
 import { post, put, del } from "../api/client";
 import { copyText } from "../lib/clipboard";
 import { useToast } from "../components/Toast";
 import { useQueryClient } from "@tanstack/react-query";
-import { bytes, formatTime, formatTimeShort, relativeTime } from "../lib/format";
+import { bytes, formatTime, relativeTime } from "../lib/format";
 import type { UserItem } from "../api/types";
 import type { OnlineUser } from "../api/hooks";
 
@@ -62,6 +52,7 @@ export default function Users() {
   const summary = useSummary();
   const usage = useUsage();
   const online = useOnline(300);
+  const hasActivity = online.isSuccess && !online.data.unavailable;
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
@@ -104,7 +95,7 @@ export default function Users() {
     let list = summary.data?.user_items ?? [];
     if (q) list = list.filter((u) => u.email.toLowerCase().includes(q.toLowerCase()));
     const now = Date.now() / 1000;
-    if (filter === "online") list = list.filter((u) => onlineMap.has(u.email));
+    if (filter === "online" && hasActivity) list = list.filter((u) => onlineMap.has(u.email));
     if (filter === "enabled")
       list = list.filter((u) => u.enabled && !(u.banned_until && u.banned_until > now));
     if (filter === "disabled") list = list.filter((u) => !u.enabled);
@@ -112,7 +103,7 @@ export default function Users() {
     if (filter === "over_quota")
       list = list.filter((u) => u.quota_bytes > 0 && (usageMap.get(u.email) ?? 0) > u.quota_bytes);
     return list;
-  }, [summary.data, q, filter, usageMap, onlineMap]);
+  }, [summary.data, q, filter, usageMap, onlineMap, hasActivity]);
 
   function setQ(value: string) {
     const next = new URLSearchParams(params);
@@ -125,7 +116,7 @@ export default function Users() {
     <>
       <PageHeader
         title="Users"
-        subtitle={`${summary.data?.users ?? 0} total · ${(summary.data?.user_items ?? []).filter((u) => u.enabled).length} enabled · ${onlineMap.size} online (5m)`}
+        subtitle={`${summary.data?.users ?? 0} total · ${(summary.data?.user_items ?? []).filter((u) => u.enabled).length} enabled · ${hasActivity ? onlineMap.size + " online (5m)" : "Activity unavailable"}`}
         actions={
           <div className="flex items-center gap-2">
             <UsageBulkActions allowApply={summary.data?.allow_apply} />
@@ -139,18 +130,22 @@ export default function Users() {
       <section className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat
           label="Online users (5m)"
-          value={onlineMap.size}
-          foot={`${online.data?.unique_client_ips ?? 0} unique IPs`}
+          value={hasActivity ? onlineMap.size : "—"}
+          foot={
+            !hasActivity
+              ? "Activity unavailable"
+              : `${online.data?.unique_client_ips ?? 0} unique IPs`
+          }
           tone="ok"
         />
         <Stat
           label="Devices online (5m)"
-          value={(online.data?.users ?? []).reduce((n, u) => n + u.ips.length, 0)}
+          value={!hasActivity ? "—" : online.data.users.reduce((n, u) => n + u.ips.length, 0)}
           foot="distinct client IPs across active users"
         />
         <Stat
           label="Connections (5m)"
-          value={online.data?.total_connections ?? 0}
+          value={hasActivity ? online.data.total_connections : "—"}
           foot="new flows accepted"
         />
         <Stat
@@ -187,6 +182,7 @@ export default function Users() {
               (f) => (
                 <button
                   key={f}
+                  disabled={f === "online" && !hasActivity}
                   onClick={() => setFilter(f)}
                   className={`pill ${filter === f ? "pill-ok" : "text-muted"}`}
                 >
@@ -218,6 +214,7 @@ export default function Users() {
                   key={u.email}
                   u={u}
                   usageBytes={usageMap.get(u.email) ?? 0}
+                  hasActivity={hasActivity}
                   onlineEntry={onlineMap.get(u.email)}
                   onOpen={() => setDrawer(u)}
                 />
@@ -305,84 +302,7 @@ function UsageBulkActions({ allowApply }: { allowApply?: boolean }) {
   );
 }
 
-function LiveBandwidthChart({ email }: { email: string }) {
-  const live = useUserBandwidth();
-  const metrics = useMetrics("1h");
-  const cur = live.data?.users?.[email];
-  const series = (metrics.data?.samples ?? [])
-    .map((s) => ({
-      t: s.t,
-      up: s.v[`user_${email}_uplink_bps`] ?? 0,
-      down: s.v[`user_${email}_downlink_bps`] ?? 0,
-    }))
-    .filter((p) => p.up > 0 || p.down > 0);
-  const fmtBps = (bps: number) =>
-    bps > 1_000_000
-      ? `${(bps / 1_000_000).toFixed(1)} Mbps`
-      : bps > 1000
-        ? `${(bps / 1000).toFixed(1)} Kbps`
-        : `${bps.toFixed(0)} bps`;
-  return (
-    <div className="border-border dark:border-border-dark rounded-lg border">
-      <div className="border-border text-muted dark:border-border-dark flex items-center justify-between border-b px-4 py-2 text-xs font-semibold tracking-wider uppercase">
-        <span>Live bandwidth</span>
-        {cur && (
-          <span className="text-muted font-mono tracking-normal normal-case">
-            ↓ {fmtBps(cur.downlink_bps)} · ↑ {fmtBps(cur.uplink_bps)}
-          </span>
-        )}
-      </div>
-      <div className="h-40 px-2 py-1">
-        {series.length < 2 ? (
-          <div className="text-muted dark:text-muted-dark flex h-full items-center justify-center text-xs">
-            Collecting samples — bandwidth refreshes every 60s.
-          </div>
-        ) : (
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={series}>
-              <CartesianGrid stroke="rgba(125,125,135,.15)" vertical={false} />
-              <XAxis
-                dataKey="t"
-                tickFormatter={formatTimeShort}
-                fontSize={10}
-                stroke="rgba(125,125,135,.7)"
-              />
-              <YAxis
-                fontSize={10}
-                stroke="rgba(125,125,135,.7)"
-                width={48}
-                tickFormatter={fmtBps}
-              />
-              <Tooltip
-                labelFormatter={(v) => formatTimeShort(Number(v))}
-                formatter={(v) => fmtBps(Number(v))}
-                contentStyle={{ borderRadius: 8 }}
-              />
-              <Line
-                dataKey="down"
-                name="↓"
-                type="monotone"
-                stroke="#1a7fbf"
-                strokeWidth={1.5}
-                dot={false}
-                isAnimationActive={false}
-              />
-              <Line
-                dataKey="up"
-                name="↑"
-                type="monotone"
-                stroke="#f38020"
-                strokeWidth={1.5}
-                dot={false}
-                isAnimationActive={false}
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        )}
-      </div>
-    </div>
-  );
-}
+const LiveBandwidthChart = lazy(() => import("../components/LiveBandwidthChart"));
 
 function Stat({
   label,
@@ -411,11 +331,13 @@ function Stat({
 }
 
 function UserRow({
+  hasActivity,
   u,
   usageBytes,
   onlineEntry,
   onOpen,
 }: {
+  hasActivity: boolean;
   u: UserItem;
   usageBytes: number;
   onlineEntry?: OnlineUser;
@@ -501,7 +423,9 @@ function UserRow({
             );
           })()
         ) : (
-          <span className="text-muted dark:text-muted-dark">offline</span>
+          <span className="text-muted dark:text-muted-dark">
+            {hasActivity ? "offline" : "unavailable"}
+          </span>
         )}
       </div>
       <div className={overQuota ? "text-bad dark:text-bad-dark" : ""}>
@@ -645,14 +569,14 @@ function ConnectTab({ user }: { user: UserItem }) {
   useEffect(() => {
     user.links?.forEach(async (l) => {
       try {
-        const dataUrl = await QRCode.toDataURL(l.url, { width: 220, margin: 1 });
+        const dataUrl = await qrCode(l.url);
         setQrs((q) => ({ ...q, [l.name]: dataUrl }));
       } catch {
         /* skip */
       }
     });
     if (primaryPortal) {
-      QRCode.toDataURL(primaryPortal.portal, { width: 220, margin: 1 })
+      qrCode(primaryPortal.portal)
         .then((dataUrl) => setQrs((q) => ({ ...q, __portal: dataUrl })))
         .catch(() => {
           /* skip */
@@ -770,6 +694,9 @@ function ActivityTab({
 }) {
   const toast = useToast();
   const [pending, setPending] = useState(false);
+  const [chart, setChart] = useState(false);
+  const online = useOnline(300);
+  const hasActivity = online.isSuccess && !online.data.unavailable;
   const devices = onlineEntry?.ips.length ?? 0;
   const cap = user.max_sessions ?? 0;
   const overCap = cap > 0 && devices > cap;
@@ -803,14 +730,26 @@ function ActivityTab({
       <div className="grid grid-cols-3 gap-3">
         <Stat
           label="Devices online (5m)"
-          value={cap > 0 ? `${devices} / ${cap}` : devices}
-          foot={cap > 0 ? (overCap ? "over device limit" : "within limit") : "no device cap set"}
+          value={!hasActivity ? "—" : cap > 0 ? `${devices} / ${cap}` : devices}
+          foot={
+            !hasActivity
+              ? "Activity unavailable"
+              : cap > 0
+                ? overCap
+                  ? "over device limit"
+                  : "within limit"
+                : "no device cap set"
+          }
           tone={overCap ? "bad" : "ok"}
         />
         <Stat
           label="Connections /5m"
-          value={onlineEntry?.connections ?? 0}
-          foot={`≈ ${(onlineEntry?.connections_per_min ?? 0).toFixed(1)}/min`}
+          value={hasActivity ? (onlineEntry?.connections ?? 0) : "—"}
+          foot={
+            !hasActivity
+              ? "Activity unavailable"
+              : `≈ ${(onlineEntry?.connections_per_min ?? 0).toFixed(1)}/min`
+          }
         />
         <Stat
           label="Used (cumulative)"
@@ -818,7 +757,15 @@ function ActivityTab({
           foot={user.quota_bytes ? `of ${quotaBytes(user.quota_bytes)} quota` : "unlimited"}
         />
       </div>
-      <LiveBandwidthChart email={user.email} />
+      {chart ? (
+        <Suspense fallback={<p>Loading bandwidth…</p>}>
+          <LiveBandwidthChart email={user.email} />
+        </Suspense>
+      ) : (
+        <button className="btn" type="button" onClick={() => setChart(true)}>
+          View live bandwidth
+        </button>
+      )}
       <div className="border-border dark:border-border-dark flex items-center justify-between gap-3 rounded-lg border p-3">
         <div>
           <div className="font-semibold">Drop active sessions</div>
