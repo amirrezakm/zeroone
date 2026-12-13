@@ -83,6 +83,7 @@ func NewServerWithOptions(cfg stack.Config, configPath string, allowApply bool, 
 	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("POST /api/test/connect", s.testConnect)
 	mux.HandleFunc("GET /api/system", s.system)
+	mux.HandleFunc("GET /api/servers", s.servers)
 	mux.HandleFunc("GET /api/users/activity", s.userActivity)
 	mux.HandleFunc("GET /api/users/online", s.usersOnline)
 	mux.HandleFunc("GET /api/config/summary", s.summary)

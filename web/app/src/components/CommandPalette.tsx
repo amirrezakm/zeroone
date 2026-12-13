@@ -34,6 +34,12 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
         group: "Navigate",
         action: () => navigate("/protocols"),
       },
+      {
+        id: "nav-servers",
+        label: "Servers",
+        group: "Navigate",
+        action: () => navigate("/servers"),
+      },
       { id: "nav-rules", label: "Rules", group: "Navigate", action: () => navigate("/rules") },
       { id: "nav-routes", label: "Routes", group: "Navigate", action: () => navigate("/routes") },
       {
