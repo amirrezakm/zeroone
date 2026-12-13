@@ -9,7 +9,8 @@ import {
   canDelete,
   type Group,
 } from "./protocolGroups";
-
+import { useSummary } from "../api/hooks";
+import { Link } from "react-router-dom";
 import { useState } from "react";
 import ProtocolDetails from "./ProtocolDetails";
 import snapshot from "./protocolDetails.json";
@@ -325,7 +326,7 @@ export default function Protocols() {
   function toggle(id: Key) {
     setSelected(selected.includes(id) ? selected.filter((k) => k !== id) : [...selected, id]);
   }
-
+  const summary = useSummary();
   const matchingGroup =
     groups.find((g) => g.name === editing) ||
     presets.find((g) => g.ids.length && g.ids.join(",") === selected.join(","));
@@ -558,6 +559,25 @@ export default function Protocols() {
             <Check size={14} />
             {editing ? "Update draft" : "Save draft"}
           </button>
+          {matchingGroup && !dirty && (
+            <details className="mt-3 text-sm">
+              <summary className="cursor-pointer font-medium">Assign to user</summary>
+              <p className={muted + " mt-2 text-xs"}>
+                Review {matchingGroup.name} in the user’s Connect tab.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {summary.data?.user_items.map((u) => (
+                  <Link
+                    key={u.email}
+                    className="btn"
+                    to={"/users?" + new URLSearchParams({ user: u.email, group: matchingGroup.id })}
+                  >
+                    {u.email}
+                  </Link>
+                ))}
+              </div>
+            </details>
+          )}
         </section>
       </div>
       {latest && (

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Ban,
@@ -54,6 +54,8 @@ import type { OnlineUser } from "../api/hooks";
 // The limits editor saves decimal GB. Use the same units for usage and caps.
 const quotaBytes = (value: number) => bytes(value, 1000);
 
+const UserProtocols = lazy(() => import("./UserProtocols"));
+
 type FilterKind = "all" | "online" | "enabled" | "disabled" | "banned" | "over_quota";
 
 export default function Users() {
@@ -64,7 +66,19 @@ export default function Users() {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const [filter, setFilter] = useState<FilterKind>("all");
-  const [drawer, setDrawer] = useState<UserItem | null>(null);
+  const [opened, setDrawer] = useState<UserItem | null>(null);
+  const target = params.get("user");
+  const drawer =
+    opened ?? (target ? summary.data?.user_items.find((u) => u.email === target) : null);
+  function closeDrawer() {
+    setDrawer(null);
+    if (target) {
+      const next = new URLSearchParams(params);
+      next.delete("user");
+      next.delete("group");
+      setParams(next, { replace: true });
+    }
+  }
   const [adding, setAdding] = useState(false);
 
   // Prefer the cumulative used_bytes from summary (synced into stack state),
@@ -218,7 +232,7 @@ export default function Users() {
           user={summary.data?.user_items.find((u) => u.email === drawer.email) ?? drawer}
           usageBytes={usageMap.get(drawer.email) ?? 0}
           onlineEntry={onlineMap.get(drawer.email)}
-          onClose={() => setDrawer(null)}
+          onClose={closeDrawer}
           onChanged={() => qc.invalidateQueries()}
         />
       )}
@@ -426,6 +440,15 @@ function UserRow({
         <div className="text-muted dark:text-muted-dark font-mono text-xs">
           {u.uuid.slice(0, 8)}…
         </div>
+        <button
+          className="text-accent mt-1 block text-left text-xs font-medium"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpen();
+          }}
+        >
+          Assign protocols
+        </button>
       </div>
       <div>
         {banned ? (
@@ -587,7 +610,14 @@ function UserDrawer({
           ))}
         </div>
         <div className="p-5">
-          {tab === "connect" && <ConnectTab user={user} />}
+          {tab === "connect" && (
+            <>
+              <Suspense fallback={<p>Loading protocol groups…</p>}>
+                <UserProtocols key={user.email} email={user.email} />
+              </Suspense>
+              <ConnectTab user={user} />
+            </>
+          )}
           {tab === "activity" && (
             <ActivityTab user={user} usageBytes={usageBytes} onlineEntry={onlineEntry} />
           )}
