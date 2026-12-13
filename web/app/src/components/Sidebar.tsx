@@ -6,6 +6,8 @@ import {
   FileCode2,
   FileLock,
   Layers,
+  Network,
+  Server,
   Puzzle,
   ScrollText,
   Settings,
@@ -35,8 +37,10 @@ const NAV: { to: string; label: string; icon: typeof Activity }[] = [
   { to: "/", label: "Overview", icon: Activity },
   { to: "/analytics", label: "Analytics", icon: BarChart3 },
   { to: "/users", label: "Users", icon: UsersIcon },
+  { to: "/protocols", label: "Protocols", icon: Network },
   { to: "/rules", label: "Rules", icon: Shield },
   { to: "/routes", label: "Routes", icon: Layers },
+  { to: "/servers", label: "Servers", icon: Server },
   { to: "/tunnels", label: "Tunnels", icon: Box },
   { to: "/logs", label: "Logs", icon: ScrollText },
   { to: "/xray-config", label: "Xray Config", icon: FileCode2 },
@@ -45,7 +49,7 @@ const NAV: { to: string; label: string; icon: typeof Activity }[] = [
   { to: "/settings", label: "Settings", icon: Settings },
 ];
 
-export default function Sidebar({ publicIP }: { publicIP?: string }) {
+export default function Sidebar({ publicIP, version }: { publicIP?: string; version?: string }) {
   return (
     <aside className="border-border bg-panel dark:border-border-dark dark:bg-panel-dark hidden shrink-0 flex-col border-r md:flex md:w-60 lg:w-64">
       <div className="border-border dark:border-border-dark flex items-center gap-2 border-b px-5 py-5">
@@ -72,7 +76,7 @@ export default function Sidebar({ publicIP }: { publicIP?: string }) {
         ))}
       </nav>
       <div className="border-border text-muted dark:border-border-dark dark:text-muted-dark flex items-center justify-between gap-2 border-t px-5 py-3 text-xs">
-        <span className="font-mono tabular-nums">v{__APP_VERSION__}</span>
+        <span className="font-mono tabular-nums">{version || "v" + __APP_VERSION__}</span>
         <a
           href={REPO_URL}
           target="_blank"

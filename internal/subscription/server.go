@@ -41,6 +41,21 @@ var portalTmpl = template.Must(template.New("portal").Parse(
 	strings.Replace(portalHTML, qrLibMarker, "<script>"+qrcodeJS+"</script>", 1),
 ))
 
+// Check the catalog before client-specific encoders filter incompatible links.
+// Disabled users retain their revocation response. A bandwidth-limited user
+// intentionally has a single dedicated endpoint.
+func subscriptionLinks(w http.ResponseWriter, cfg stack.Config, user stack.User) ([]links.Link, bool) {
+	all := links.VLESS(cfg, user)
+	limited := user.BandwidthPort > 0 && (user.DownloadMbps > 0 || user.UploadMbps > 0)
+	if user.Enabled && !limited && len(all) < cfg.Server.SubscriptionMinLinks {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Retry-After", "30")
+		http.Error(w, "Subscription temporarily unavailable", http.StatusServiceUnavailable)
+		return nil, false
+	}
+	return all, true
+}
+
 // HandleSubscription is the GET /sub/{token} handler. It looks the user
 // up by token, renders their links, and returns them in the format the
 // client negotiated for via Accept / UA / ?format=.
@@ -55,7 +70,10 @@ func HandleSubscription(d Deps) http.HandlerFunc {
 			return
 		}
 
-		all := links.VLESS(cfg, user)
+		all, ok := subscriptionLinks(w, cfg, user)
+		if !ok {
+			return
+		}
 		format := NegotiateFormat(r)
 		body, ct := Encode(format, all)
 
@@ -84,7 +102,10 @@ func HandlePortal(d Deps) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		all := links.VLESS(cfg, user)
+		all, ok := subscriptionLinks(w, cfg, user)
+		if !ok {
+			return
+		}
 		info := buildUserInfo(d, user)
 		data := portalData{
 			Email:        user.Email,

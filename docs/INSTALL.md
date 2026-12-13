@@ -177,3 +177,16 @@ Bind the daemon to `127.0.0.1` only:
 ZEROONE_ADMIN_LISTEN=127.0.0.1:8000
 ```
 Then front it with Caddy / Nginx with a TLS certificate.
+
+## Protecting subscription refreshes
+
+If every ordinary account should receive at least two links, set
+`server.subscription_min_links` to `2` in the stack configuration. The default
+of `0` keeps the check off. Lower the minimum before intentionally removing
+endpoints that would bring the catalog below it.
+
+The daemon counts links before filtering for the requested client format.
+Below the minimum, the subscription and portal return HTTP 503 with
+`Retry-After: 30` and `Cache-Control: no-store`. The next request succeeds
+once the links return. Disabled accounts and dedicated bandwidth listeners
+retain their usual behavior.

@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   Activity,
   ArrowDown,
@@ -13,7 +14,7 @@ import PageHeader from "../components/PageHeader";
 import {
   useFailover,
   useHealth,
-  useMetrics,
+  useSystem,
   useOnline,
   useSummary,
   useUsage,
@@ -25,28 +26,51 @@ export default function Overview() {
   const summary = useSummary();
   const health = useHealth();
   const failover = useFailover();
-  const metrics = useMetrics("1h");
+  const system = useSystem();
   const usage = useUsage();
   const audit = useAudit(15);
 
   const online = useOnline(300);
-  const samples = metrics.data?.samples ?? [];
+  const hasActivity = online.isSuccess && !online.data.unavailable;
+  // Keep the most recent five minutes locally. Analytics retains historical views.
+  const [history, setHistory] = useState<NonNullable<typeof system.data>[]>([]);
+  useEffect(() => {
+    const current = system.data;
+    if (!current) return;
+    setHistory((prev) =>
+      prev.at(-1)?.updated_at === current.updated_at ? prev : [...prev.slice(-59), current],
+    );
+  }, [system.data]);
+  const samples = history.map((current, i) => {
+    const previous = history[i - 1];
+    const elapsed = current.updated_at - (previous?.updated_at ?? current.updated_at);
+    // bps() takes bytes per second and converts to bits once.
+    function bytesPerSecond(key: "tx_bytes" | "rx_bytes") {
+      if (!(elapsed > 0)) return 0;
+      return (
+        current.tunnels?.reduce((total, tunnel) => {
+          const last = previous.tunnels?.find((p) => p.name === tunnel.name);
+          return total + (last ? Math.max(0, tunnel[key] - last[key]) / elapsed : 0);
+        }, 0) ?? 0
+      );
+    }
+    return {
+      t: current.updated_at,
+      v: {
+        cpu_pct: current.cpu.percent,
+        ram_pct: current.ram.percent,
+        ram_used: current.ram.used_bytes,
+        txBytesPerSecond: bytesPerSecond("tx_bytes"),
+        rxBytesPerSecond: bytesPerSecond("rx_bytes"),
+      },
+    };
+  });
   const latest = samples[samples.length - 1];
   const cpuSeries = samples.map((s) => ({ t: s.t, v: s.v.cpu_pct ?? 0 }));
   const ramSeries = samples.map((s) => ({ t: s.t, v: s.v.ram_pct ?? 0 }));
 
-  // Sum tunnel rates
-  function rateSeries(direction: "rx" | "tx") {
-    return samples.map((s) => {
-      let total = 0;
-      Object.entries(s.v).forEach(([k, v]) => {
-        if (k.startsWith("tunnel_") && k.endsWith(`_${direction}_bps`)) total += v;
-      });
-      return { t: s.t, v: total };
-    });
-  }
-  const rxSeries = rateSeries("rx");
-  const txSeries = rateSeries("tx");
+  const rxSeries = samples.map(({ t, v }) => ({ t, v: v.rxBytesPerSecond }));
+  const txSeries = samples.map(({ t, v }) => ({ t, v: v.txBytesPerSecond }));
   const latestRx = rxSeries[rxSeries.length - 1]?.v ?? 0;
   const latestTx = txSeries[txSeries.length - 1]?.v ?? 0;
 
@@ -70,15 +94,15 @@ export default function Overview() {
       <section className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
         <KPICard
           label="CPU"
-          value={`${(latest?.v.cpu_pct ?? 0).toFixed(0)}%`}
-          hint={summary.data ? "load average" : "—"}
+          value={latest ? `${latest.v.cpu_pct.toFixed(0)}%` : "—"}
+          hint={latest ? "utilization" : "—"}
           series={cpuSeries}
           icon={<Cpu size={14} />}
           tone={latest?.v.cpu_pct && latest.v.cpu_pct > 80 ? "bad" : "default"}
         />
         <KPICard
           label="RAM"
-          value={`${(latest?.v.ram_pct ?? 0).toFixed(0)}%`}
+          value={latest ? `${latest.v.ram_pct.toFixed(0)}%` : "—"}
           hint={latest ? bytes(latest.v.ram_used ?? 0) : "—"}
           series={ramSeries}
           icon={<MemoryStick size={14} />}
@@ -86,7 +110,7 @@ export default function Overview() {
         />
         <KPICard
           label="Inbound"
-          value={bps(latestRx)}
+          value={samples.length > 1 ? bps(latestRx) : "—"}
           hint="now"
           series={rxSeries}
           icon={<ArrowDown size={14} />}
@@ -94,7 +118,7 @@ export default function Overview() {
         />
         <KPICard
           label="Outbound"
-          value={bps(latestTx)}
+          value={samples.length > 1 ? bps(latestTx) : "—"}
           hint="now"
           series={txSeries}
           icon={<ArrowUp size={14} />}
@@ -102,8 +126,12 @@ export default function Overview() {
         />
         <KPICard
           label="Online users"
-          value={online.data?.users.length ?? 0}
-          hint={`${online.data?.active_tcp_sessions ?? 0} active sessions · ${online.data?.unique_client_ips ?? 0} IPs`}
+          value={hasActivity ? online.data.users.length : "—"}
+          hint={
+            !hasActivity
+              ? "Activity unavailable"
+              : `${online.data?.active_tcp_sessions ?? 0} active sessions · ${online.data?.unique_client_ips ?? 0} IPs`
+          }
           icon={<UsersIcon size={14} />}
           tone="ok"
         />
@@ -119,12 +147,16 @@ export default function Overview() {
       <section className="panel mb-6">
         <div className="border-border dark:border-border-dark flex items-center justify-between border-b px-5 py-3">
           <h2 className="text-sm font-semibold tracking-tight">Online users (last 5 min)</h2>
-          <span className="text-muted dark:text-muted-dark text-xs">live from xray logs</span>
+          <span className="text-muted dark:text-muted-dark text-xs">
+            {hasActivity && "live from xray logs"}
+          </span>
         </div>
         <div className="divide-border dark:divide-border-dark divide-y">
           {(online.data?.users ?? []).length === 0 && (
             <div className="text-muted dark:text-muted-dark px-5 py-6 text-sm">
-              No users active in the last 5 minutes.
+              {hasActivity
+                ? "No users active in the last 5 minutes."
+                : "Activity data is unavailable."}
             </div>
           )}
           {(online.data?.users ?? []).map((u) => (
@@ -215,7 +247,9 @@ export default function Overview() {
             {topUsers.map((u) => (
               <div key={u.email} className="flex items-center justify-between text-sm">
                 <span className="truncate font-medium">{u.email}</span>
-                <span className="text-muted dark:text-muted-dark font-mono">{bytes(u.total)}</span>
+                <span className="text-muted dark:text-muted-dark font-mono">
+                  {bytes(u.total, 1000)}
+                </span>
               </div>
             ))}
           </div>

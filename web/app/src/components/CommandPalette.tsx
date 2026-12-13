@@ -28,6 +28,18 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
         action: () => navigate("/analytics"),
       },
       { id: "nav-users", label: "Users", group: "Navigate", action: () => navigate("/users") },
+      {
+        id: "nav-protocols",
+        label: "Protocols and groups",
+        group: "Navigate",
+        action: () => navigate("/protocols"),
+      },
+      {
+        id: "nav-servers",
+        label: "Servers",
+        group: "Navigate",
+        action: () => navigate("/servers"),
+      },
       { id: "nav-rules", label: "Rules", group: "Navigate", action: () => navigate("/rules") },
       { id: "nav-routes", label: "Routes", group: "Navigate", action: () => navigate("/routes") },
       {

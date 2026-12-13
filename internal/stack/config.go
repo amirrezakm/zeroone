@@ -326,6 +326,7 @@ type ServerConfig struct {
 	PublicIP                 string           `json:"public_ip"`
 	ClientEndpoints          []ClientEndpoint `json:"client_endpoints,omitempty"`
 	DisableLegacyDirectLinks bool             `json:"disable_legacy_direct_links,omitempty"`
+	SubscriptionMinLinks     int              `json:"subscription_min_links,omitempty"`
 	AdminListen              string           `json:"admin_listen"`
 	XrayConfigPath           string           `json:"xray_config_path"`
 	XrayBinary               string           `json:"xray_binary"`
@@ -661,6 +662,9 @@ func Save(path string, cfg Config) error {
 }
 
 func (c Config) Validate() error {
+	if c.Server.SubscriptionMinLinks < 0 {
+		return fmt.Errorf("server.subscription_min_links must be non-negative")
+	}
 	if c.Server.AdminListen == "" {
 		return fmt.Errorf("server.admin_listen is required")
 	}
