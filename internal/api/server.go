@@ -389,12 +389,35 @@ func (s *Server) currentConfig(w http.ResponseWriter) (stack.Config, bool) {
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	cfg, ok := s.currentConfig(w)
-	if !ok {
+	// Public readiness must not reveal topology or trigger outbound probes.
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Add("Vary", "Cookie, Authorization")
+	cfg, err := stack.Load(s.configPath)
+	if err != nil {
+		s.fail(w, http.StatusServiceUnavailable, fmt.Errorf("panel not ready"))
 		return
 	}
-	checks := tunnel.CheckAll(r.Context(), cfg.Tunnels, cfg.Failover.ProbeTargets())
-	s.write(w, map[string]any{"ok": true, "generated_at": time.Now().Format(time.RFC3339), "tunnels": checks})
+	result := map[string]any{"ok": true, "generated_at": time.Now().Format(time.RFC3339)}
+	if canReadTunnels(r, cfg.Panel) {
+		result["tunnels"] = tunnel.CheckAll(r.Context(), cfg.Tunnels, cfg.Failover.ProbeTargets())
+	}
+	s.write(w, result)
+}
+
+func canReadTunnels(r *http.Request, panel stack.PanelConfig) bool {
+	if user := auth.SessionFromRequest(r, panel.SessionSecret); user != "" {
+		for _, admin := range panel.Admins {
+			if admin.Username == user {
+				return true
+			}
+		}
+	}
+	hashes := make([]string, 0, len(panel.Tokens))
+	for _, token := range panel.Tokens {
+		hashes = append(hashes, token.Hash)
+	}
+	matched, valid := auth.LookupHash(r, hashes)
+	return valid && matched != ""
 }
 
 func (s *Server) system(w http.ResponseWriter, r *http.Request) {
