@@ -51,6 +51,9 @@ import { bytes, formatTime, formatTimeShort, relativeTime } from "../lib/format"
 import type { UserItem } from "../api/types";
 import type { OnlineUser } from "../api/hooks";
 
+// The limits editor saves decimal GB. Use the same units for usage and caps.
+const quotaBytes = (value: number) => bytes(value, 1000);
+
 type FilterKind = "all" | "online" | "enabled" | "disabled" | "banned" | "over_quota";
 
 export default function Users() {
@@ -212,14 +215,25 @@ export default function Users() {
 
       {drawer && (
         <UserDrawer
-          user={drawer}
+          user={summary.data?.user_items.find((u) => u.email === drawer.email) ?? drawer}
           usageBytes={usageMap.get(drawer.email) ?? 0}
           onlineEntry={onlineMap.get(drawer.email)}
           onClose={() => setDrawer(null)}
           onChanged={() => qc.invalidateQueries()}
         />
       )}
-      {adding && <AddUserDialog onClose={() => setAdding(false)} />}
+      {adding && (
+        <AddUserDialog
+          onClose={() => setAdding(false)}
+          onAdded={(email) =>
+            setDrawer(
+              qc
+                .getQueryData<typeof summary.data>(["summary"])
+                ?.user_items.find((u) => u.email === email) ?? null,
+            )
+          }
+        />
+      )}
     </>
   );
 }
@@ -468,10 +482,12 @@ function UserRow({
         )}
       </div>
       <div className={overQuota ? "text-bad dark:text-bad-dark" : ""}>
-        <div className="font-medium">{bytes(usageBytes)}</div>
+        <div className="font-medium">{quotaBytes(usageBytes)}</div>
         {u.quota_bytes > 0 ? (
           <>
-            <div className="text-muted dark:text-muted-dark text-xs">of {bytes(u.quota_bytes)}</div>
+            <div className="text-muted dark:text-muted-dark text-xs">
+              of {quotaBytes(u.quota_bytes)}
+            </div>
             <div className="bg-bg dark:bg-bg-dark mt-1 h-1 overflow-hidden rounded-full">
               <div
                 className="h-full"
@@ -597,7 +613,7 @@ function ConnectTab({ user }: { user: UserItem }) {
   const primaryPortal =
     user.portal_urls?.find((p) => p.host.startsWith("https://")) ?? user.portal_urls?.[0];
   useEffect(() => {
-    user.links.forEach(async (l) => {
+    user.links?.forEach(async (l) => {
       try {
         const dataUrl = await QRCode.toDataURL(l.url, { width: 220, margin: 1 });
         setQrs((q) => ({ ...q, [l.name]: dataUrl }));
@@ -685,7 +701,7 @@ function ConnectTab({ user }: { user: UserItem }) {
           </details>
         </div>
       )}
-      {user.links.map((l) => (
+      {user.links?.map((l) => (
         <div key={l.name} className="border-border dark:border-border-dark rounded-lg border p-3">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-sm font-semibold">{l.name}</span>
@@ -768,8 +784,8 @@ function ActivityTab({
         />
         <Stat
           label="Used (cumulative)"
-          value={bytes(usageBytes)}
-          foot={user.quota_bytes ? `of ${bytes(user.quota_bytes)} quota` : "unlimited"}
+          value={quotaBytes(usageBytes)}
+          foot={user.quota_bytes ? `of ${quotaBytes(user.quota_bytes)} quota` : "unlimited"}
         />
       </div>
       <LiveBandwidthChart email={user.email} />
@@ -1140,7 +1156,7 @@ function PeriodInput({
         {extra}
       </div>
       <div className="text-muted dark:text-muted-dark mt-2 text-xs">
-        Used so far this period: <span className="font-mono">{bytes(usedBytes)}</span>
+        Used so far this period: <span className="font-mono">{quotaBytes(usedBytes)}</span>
         {resetAt ? <> · next reset {relativeTime(resetAt)}</> : null}
         {note ? <> · {note}</> : null}
       </div>
@@ -1211,7 +1227,7 @@ function DangerTab({
         uuid: user.uuid,
         enabled: !user.enabled,
       });
-      toast.show(`User ${user.enabled ? "disabled" : "enabled"}`, "ok");
+      toast.show("Saved. Review pending changes before deployment.", "ok");
       onChanged();
     } catch (e: any) {
       toast.show(`Failed: ${e?.message}`, "bad");
@@ -1258,7 +1274,7 @@ function DangerTab({
           <Pencil size={14} /> Enable / disable
         </h3>
         <p className="text-muted dark:text-muted-dark mb-2 text-xs">
-          Disabled users cannot connect. State persists across restarts.
+          Saving changes the panel record. Review pending changes before deploying.
         </p>
         <button className="btn" onClick={toggleEnabled}>
           {user.enabled ? "Disable" : "Enable"}
@@ -1298,7 +1314,8 @@ function DangerTab({
           <Trash2 size={14} /> Delete user
         </h3>
         <p className="text-muted dark:text-muted-dark mb-2 text-xs">
-          Permanent. The connect links become invalid immediately.
+          Disable and apply revocation before deleting. Deleting a panel record alone can leave
+          saved profiles working.
         </p>
         <button className="btn btn-danger" onClick={remove}>
           Delete {user.email}
@@ -1308,7 +1325,13 @@ function DangerTab({
   );
 }
 
-function AddUserDialog({ onClose }: { onClose: () => void }) {
+function AddUserDialog({
+  onClose,
+  onAdded,
+}: {
+  onClose: () => void;
+  onAdded: (email: string) => void;
+}) {
   const qc = useQueryClient();
   const toast = useToast();
   const [email, setEmail] = useState("");
@@ -1318,9 +1341,10 @@ function AddUserDialog({ onClose }: { onClose: () => void }) {
     setPending(true);
     try {
       await post("/api/users", { email });
-      toast.show("User added", "ok");
+      toast.show("User saved. Review deployment before sharing links.", "ok");
       await qc.invalidateQueries({ queryKey: ["summary"] });
       onClose();
+      onAdded(email);
     } catch (err: any) {
       toast.show(`Add failed: ${err?.message}`, "bad");
     } finally {

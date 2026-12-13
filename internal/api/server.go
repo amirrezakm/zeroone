@@ -1288,6 +1288,14 @@ func (s *Server) addUser(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, 400, err)
 		return
 	}
+	if req.UUID != "" {
+		for _, u := range s.cfg.Xray.Users {
+			if u.UUID == req.UUID {
+				s.fail(w, 400, fmt.Errorf("duplicate service UUID"))
+				return
+			}
+		}
+	}
 	if err := s.cfg.AddUser(req.Email, req.UUID); err != nil {
 		s.fail(w, 400, err)
 		return
@@ -1316,6 +1324,12 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		s.fail(w, 400, err)
 		return
+	}
+	for _, u := range s.cfg.Xray.Users {
+		if u.Email != req.OldEmail && u.UUID == req.UUID {
+			s.fail(w, 400, fmt.Errorf("duplicate service UUID"))
+			return
+		}
 	}
 	if err := s.cfg.UpdateUser(req.OldEmail, req.Email, req.UUID, req.Enabled); err != nil {
 		s.fail(w, 400, err)
