@@ -18,6 +18,7 @@ import Snapshots from "./pages/Snapshots";
 import XrayConfig from "./pages/XrayConfig";
 import Plugins from "./pages/Plugins";
 import Settings from "./pages/Settings";
+import Protocols from "./pages/Protocols";
 import Login from "./pages/Login";
 
 export default function App() {
@@ -85,6 +86,7 @@ function Inner() {
             <Route path="/xray-config" element={<XrayConfig />} />
             <Route path="/plugins" element={<Plugins />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/protocols" element={<Protocols />} />
           </Routes>
         </main>
       </div>
