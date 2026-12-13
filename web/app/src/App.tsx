@@ -97,7 +97,7 @@ function Inner() {
   useEventStream();
   return (
     <div className="flex h-full">
-      <Sidebar publicIP={summary?.public_ip} />
+      <Sidebar publicIP={summary?.public_ip} version={summary?.version} />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar publicIP={summary?.public_ip} />
         <main className="flex-1 overflow-y-auto px-4 py-5 lg:px-6">

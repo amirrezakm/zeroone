@@ -40,6 +40,7 @@ import (
 )
 
 type Options struct {
+	Version            string
 	Metrics            *metrics.Store
 	Events             *events.Broker
 	Audit              *audit.Log
@@ -54,6 +55,7 @@ type Options struct {
 }
 
 type Server struct {
+	version            string
 	cfg                stack.Config
 	configPath         string
 	allowApply         bool
@@ -75,7 +77,7 @@ func NewServer(cfg stack.Config, configPath string, allowApply bool) http.Handle
 }
 
 func NewServerWithOptions(cfg stack.Config, configPath string, allowApply bool, opts Options) http.Handler {
-	s := &Server{cfg: cfg, configPath: configPath, allowApply: allowApply,
+	s := &Server{version: opts.Version, cfg: cfg, configPath: configPath, allowApply: allowApply,
 		metrics: opts.Metrics, events: opts.Events, audit: opts.Audit, snapshots: opts.Snapshots,
 		presence: opts.Presence, destinations: opts.Destinations,
 		relayStore: opts.RelayStore, relaySupervisor: opts.RelaySupervisor,
@@ -826,6 +828,7 @@ func (s *Server) summary(w http.ResponseWriter, r *http.Request) {
 	}
 	s.write(w, map[string]any{
 		"public_ip":        cfg.Server.PublicIP,
+		"version":          s.version,
 		"users":            len(cfg.Xray.Users),
 		"socks":            len(cfg.Xray.Inbounds.PublicSOCKS),
 		"user_items":       userViews,
